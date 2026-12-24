@@ -1,0 +1,49 @@
+{
+ "keywords": {
+  "seen": {
+   "planted": 132,
+   "fix": 53,
+   "check": 79,
+   "missed": 0,
+   "clean_labels": 4,
+   "false_fix": 0,
+   "asked_on_clean": [
+    "fs-name",
+    "fs-veg"
+   ]
+  },
+  "unseen": {
+   "planted": 33,
+   "clean_labels": 1,
+   "missed": 0,
+   "false_fix": 1,
+   "fix": 13,
+   "check": 20,
+   "asked_on_clean": [
+    "fs-name",
+    "fs-veg"
+   ]
+  }
+ },
+ "perfect": {
+  "seen": {
+   "planted": 132,
+   "fix": 118,
+   "check": 14,
+   "missed": 0,
+   "clean_labels": 4,
+   "false_fix": 0,
+   "asked_on_clean": []
+  },
+  "unseen": {
+   "planted": 33,
+   "clean_labels": 1,
+   "missed": 0,
+   "false_fix": 1,
+   "fix": 29,
+   "check": 4,
+   "asked_on_clean": []
+  }
+ },
+ "real_photos": "We also read photos of 7 real packs without AI. 30 of 38 printed details came back right. Of the wrong ones, 0 were shown as certain. The rest asked the user to confirm."
+}

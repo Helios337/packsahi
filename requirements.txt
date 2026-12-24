@@ -1,0 +1,12 @@
+fastapi==0.168.4
+uvicorn==0.58.0
+python-multipart==0.0.37
+pydantic==2.14.4
+pymupdf==2.3
+pymupdf-fonts==1.0.5
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+pillow==13.0.0
+httpx==0.29.0
+rapidocr==3.10.1
+onnxruntime==1.32.0

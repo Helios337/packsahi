@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PackSahi - check your label before you print it</title>
+<meta name="description" content="Upload packaging artwork and see what to correct, with the rule and the replacement text.">
+<meta name="theme-color" content="#f5f7f8">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="stage.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="name" href="#check"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="m9 16.5 4.8 4.8L23 11.5"/></svg>PackSahi</a>
+  <nav aria-label="Main">
+    <a href="#check">Check a label</a>
+    <a href="#write">Write label text</a>
+    <a href="#how">How we check</a>
+  </nav>
+  <button type="button" id="hindi" class="ghost" aria-pressed="false"><span lang="hi">हिन्दी</span> <span class="draft" hidden>draft </span>notes</button>
+</header>
+<main id="main" tabindex="-1">
+<noscript><p class="note">PackSahi needs JavaScript to show your results.</p></noscript>
+
+<section id="page-check" class="bench" data-step="files">
+  <div class="panel">
+    <form id="start">
+      <p class="error" id="error" role="alert" hidden></p>
+      <div class="step" id="step-files">
+        <h1 id="start-title">Check your label before you print it</h1>
+        <p class="lead" id="start-lead">Upload the artwork. See each mistake on the label, the rule behind it, and text you can copy.</p>
+        <label class="drop" id="drop">
+          <input type="file" id="files" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" multiple>
+          <span class="drop-button"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13.5V3.5M5.5 8 10 3.5 14.5 8M3.5 13v3.5h13V13"/></svg>Choose label files</span>
+          <span class="drop-more"><span class="mouse">or drop them here. </span>PDF, PNG or JPG, front and back, up to 8 sides</span>
+        </label>
+        <button type="button" class="ghost" id="reopen" hidden>Back to your files</button>
+        <button type="button" class="ghost" id="back" hidden>Back to the last result</button>
+        <div id="samples-box">
+          <h2>No label ready? Open one of ours</h2>
+          <ul class="samples" id="samples"></ul>
+        </div>
+      </div>
+
+      <div class="step" id="step-pack" hidden>
+        <h1 id="pack-title" tabindex="-1">Tell us about the pack</h1>
+        <p class="lead">The rules change with the product and its size.</p>
+        <ul class="picked" id="picked" aria-label="Files chosen"></ul>
+        <button type="button" class="more" id="more"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>Add another side</button>
+        <div id="pack-place"><fieldset id="pack">
+          <legend class="away">About the pack</legend>
+          <div class="pair">
+            <label>What is it?
+              <select name="category"><option value="food">Food or drink</option><option value="cosmetic">Cosmetic, soap or toiletry</option><option value="electronic">Electronic product</option><option value="other">Something else</option></select></label>
+            <label data-for="food">Kind of food
+              <select name="food_kind"><option value="mixed">Several ingredients</option><option value="single">One ingredient only</option><option value="seasoning">Spice, salt, sugar, tea or coffee</option><option value="water">Packaged water</option><option value="dairy">Liquid milk or milk powder</option></select></label>
+            <label>Shape
+              <select name="shape"><option value="pouch">Pouch or flat pack</option><option value="box">Box</option><option value="round">Bottle, jar or tin</option><option value="other">Other shape</option></select></label>
+            <div class="sizes">
+              <label>Height <span class="unit"><input name="height" type="number" min="1" max="3000" step="any" inputmode="decimal"><span>mm</span></span></label>
+              <label><span class="width-name">Width</span> <span class="unit"><input name="width" type="number" min="1" max="3000" step="any" inputmode="decimal"><span>mm</span></span></label>
+              <label data-for="box">Depth <span class="unit"><input name="depth" type="number" min="0" max="3000" step="any" inputmode="decimal"><span>mm</span></span></label>
+            </div>
+          </div>
+          <p class="hint size-cm" aria-live="polite"></p>
+          <p class="hint size-hint">Size decides how tall the letters must be. Leave it blank and we use the size of the PDF page.</p>
+          <div class="ticks">
+            <label class="tick"><input type="checkbox" name="all_sides" checked> These files show every side of the pack</label>
+            <label class="tick"><input type="checkbox" name="imported"> It is imported</label>
+            <label class="tick" data-for="qr"><input type="checkbox" name="qr"> Buyers scan a code for the address or other details</label>
+          </div>
+          <div role="group" aria-label="What do you print or stamp later?" class="later-group"><p class="group">What do you print or stamp later?</p>
+            <div class="chips">
+              <label class="chip" data-for="food"><input type="checkbox" name="later" value="batch"><span>Batch number</span></label>
+              <label class="chip"><input type="checkbox" name="later" value="dates"><span>Dates</span></label>
+              <label class="chip"><input type="checkbox" name="later" value="mrp"><span>MRP and unit price</span></label></div></div>
+          <label data-for="food" class="narrow">Sulphites of 10 mg per kg or more?
+            <select name="sulphite"><option value="">Not sure</option><option value="no">No</option><option value="yes">Yes</option></select></label>
+        </fieldset></div>
+        <div class="actions go"><button type="submit" class="main" id="go">Check this label</button><button type="button" class="ghost" id="cancel">Start over</button></div>
+      </div>
+
+      <div class="step" id="step-reading" hidden>
+        <h1 id="reading-title" tabindex="-1">Reading your label</h1>
+        <p class="lead" id="reading-note" role="status"></p>
+        <div class="actions"><button type="button" id="stop">Cancel</button></div>
+        <h2>Then we run these checks</h2>
+        <ul class="queue" id="queue"></ul>
+      </div>
+      <p class="hint" id="privacy"></p>
+    </form>
+
+    <div id="result" class="step" hidden>
+      <h1 id="verdict" tabindex="-1"></h1>
+      <div class="strip" id="strip" role="img"></div>
+      <p class="lead" id="verdict-note"></p>
+      <div class="actions"><button type="button" class="main" id="confirm" hidden></button><button type="button" class="main" id="recheck">Check the corrected label</button><button type="button" id="print">Print report</button><button type="button" class="ghost" id="new">New label</button></div>
+      <div id="changes" hidden></div>
+      <div id="notes"></div>
+      <div id="report-pages"></div>
+      <div class="seg" id="tabs" role="tablist" aria-label="Result">
+        <button type="button" role="tab" id="tab-list" aria-controls="pane-list" aria-selected="true">Results</button>
+        <button type="button" role="tab" id="tab-read" aria-controls="pane-read" aria-selected="false" tabindex="-1">What we read</button>
+        <button type="button" role="tab" id="tab-pack" aria-controls="pane-pack" aria-selected="false" tabindex="-1">About the pack</button>
+      </div>
+      <div role="tabpanel" id="pane-list" aria-labelledby="tab-list">
+        <div class="list-top"><label class="tick"><input type="checkbox" id="printed"> Already printed</label><span id="fix-list"></span></div>
+        <div id="groups"></div>
+      </div>
+      <div role="tabpanel" id="pane-read" aria-labelledby="tab-read" hidden>
+        <p class="hint">Results depend on this text. Select a line to see it on the label. Correct anything we got wrong and the checks run again.</p>
+        <div id="fields"></div>
+      </div>
+      <div role="tabpanel" id="pane-pack" aria-labelledby="tab-pack" hidden><div id="pack-here"></div></div>
+      <p class="hint report-note">PackSahi is a pre-print check, not legal advice or an approval. It covers the rules listed under <a href="#how">How we check</a>.</p>
+    </div>
+  </div>
+
+  <div class="stage" id="stage" role="group" aria-label="Your label">
+    <div class="table" id="table"><div class="dim" id="dim"></div></div>
+    <div class="light" id="light"></div>
+    <div class="caption" id="caption" hidden></div>
+    <div class="tools" id="tools">
+      <div class="sides" id="sides"></div>
+      <div class="zoom"><button type="button" id="out" aria-label="Zoom out"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12"/></svg></button><button type="button" id="in" aria-label="Zoom in"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg></button><button type="button" id="fit">Fit</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="page-write" class="bench" hidden>
+  <div class="panel">
+    <h1>Write your label text</h1>
+    <p class="lead">Type what you know and the text appears on the sheet. Anything you leave out stays as a blank, so nothing is made up.</p>
+    <form id="builder">
+      <label>Product name <input name="name" maxlength="200" placeholder="Roasted makhana, peri peri"></label>
+      <div class="pair"><label>Net quantity <input name="quantity" maxlength="60" placeholder="80 g"></label><label>MRP <span class="unit before"><span>Rs.</span><input name="mrp" maxlength="60" inputmode="decimal"></span></label></div>
+      <div id="builder-pack"></div>
+      <label data-for="food">Ingredients, largest by weight first <textarea name="ingredients" rows="3" maxlength="5000" placeholder="Foxnut (Makhana) (78%), Palmolein oil, Salt, Acidity regulator (INS 330)"></textarea></label>
+      <details data-for="food" class="fold"><summary>Nutrition per 100 g or 100 ml</summary><div class="fold-in"><div class="nutrients" id="nutrients"></div><label class="narrow">Serving size <span class="unit"><input name="serving" type="number" min="0.1" max="5000" step="any" inputmode="decimal"><span>g or ml</span></span></label></div></details>
+      <label>Maker's or importer's name and full address <textarea name="maker" rows="2" maxlength="600"></textarea></label>
+      <label>Consumer care: name, address, phone and email <textarea name="care" rows="2" maxlength="600"></textarea></label>
+      <div class="pair"><label data-for="food">FSSAI licence number <input name="licence" maxlength="40" inputmode="numeric"></label>
+      <label data-for="imported">Country of origin <input name="country" maxlength="80"></label></div>
+      <p class="error stale" id="builder-error" role="alert" hidden></p>
+      <button type="reset" class="ghost">Clear all</button>
+    </form>
+    <button type="button" class="main" id="to-sheet">See your label text</button>
+  </div>
+  <div class="stage sheet-stage"><div class="proof" id="written" role="region" aria-label="Your label text" tabindex="0"></div></div>
+</section>
+
+<section id="page-how" class="article" hidden>
+  <h1>How we check</h1>
+  <p class="lead">Software reads the label. Written rules decide the result, so the same label always gets the same answer.</p>
+  <div class="row"><h2>When we are not sure</h2><div><p>We ask you. A field we cannot read clearly, or a check that cannot run, becomes “Please check”. It never counts as a pass.</p></div></div>
+  <div class="row"><h2>How often it is right</h2><div id="accuracy"></div></div>
+  <div class="row"><h2>The rules</h2><div><p>“Fix first” marks food safety details. That order is our own judgement, not a legal ranking.</p>
+  <p>Numbers with “Rule” are from the Legal Metrology (Packaged Commodities) Rules 2011. Numbers with “Regulation” are from the FSSAI Labelling and Display Regulations 2020. Each number opens the law it comes from.</p>
+  <div class="scroll"><table id="rules"><thead><tr><th scope="col">Check</th><th scope="col">Law</th></tr></thead><tbody></tbody></table></div></div></div>
+  <div class="row"><h2>Not covered</h2>
+  <ul>
+    <li>Whether the facts on the label are true. We cannot test a weight, a recipe or a lab result.</li>
+    <li>Special warnings, such as those for caffeine, sweeteners, polyols and MSG.</li>
+    <li>Product rules outside these two laws, such as BIS marks, Drugs and Cosmetics Rules, Agmark, organic logos, state rules and trademark.</li>
+    <li>Food laws of other countries, wholesale packs, food sold loose, and online listings.</li>
+    <li>Whether the veg mark, letters or colours will print well.</li>
+  </ul></div>
+  <div class="row"><h2>Your files</h2><div><p id="files-note"></p></div></div>
+</section>
+</main>
+<p class="note" id="hindi-note" role="status" hidden>The Hindi notes are a draft. A Hindi speaker has not checked them yet.</p>
+<footer><p>Checks follow the Legal Metrology (Packaged Commodities) Rules 2011 and the FSSAI Labelling and Display Regulations 2020. Get expert advice for a legal decision.</p></footer>
+</body>
+</html>

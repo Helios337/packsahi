@@ -1,0 +1,22 @@
+[
+ {
+  "key": "snack-with-mistakes",
+  "title": "Snack pouch with mistakes",
+  "note": "Start here: the veg mark, price and dates need work"
+ },
+ {
+  "key": "snack-corrected",
+  "title": "The same pouch, corrected",
+  "note": "Use it as the corrected label to see what changed"
+ },
+ {
+  "key": "imported-bottle",
+  "title": "Imported steel bottle",
+  "note": "Not food: two mistakes to find"
+ },
+ {
+  "key": "blurry-photo",
+  "title": "Blurry phone photo",
+  "note": "See what happens when we cannot read a label"
+ }
+]
