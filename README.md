@@ -56,6 +56,9 @@ docker build -t packsahi .
 docker run --rm -p 8080:8080 packsahi
 ```
 
+To put it online with [Render](https://render.com), choose New, then Blueprint, and connect this repository.
+`render.yaml` picks the 2 GB plan, which is a paid one, because reading photos crashes the 512 MB plans.
+
 ### Reading with AI (optional)
 
 The app works without AI, but then it asks you to confirm more details.
