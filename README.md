@@ -122,6 +122,7 @@ We fixed that afterwards.
 Run the tests yourself:
 
 ```bash
+.venv/bin/pip install pytest
 .venv/bin/python -m pytest -q tests
 ```
 
