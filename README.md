@@ -105,12 +105,19 @@ What these numbers do not show:
 - The labels are ones we drew, so real artwork will be harder.
 - Without AI, the checker asks more often than it decides.
 - The label kept apart showed us three faults: a phone number format, lost letters in some PDFs, and a letter height passed without a measurement. We fixed them after that run, so the label no longer counts as unseen.
-- AI reading has only been tested against a stand-in service. We have no accuracy figure for it with a real model.
+- Reading with AI has only had the small check below, not the full test.
 
 We also read photos of 7 real packs without AI.
 31 of 38 printed details came back right.
 None of the wrong ones was shown as certain.
 We improved the reader on these same packs, so treat this as a best case.
+
+We then checked the live site with Gemini 3.1 Flash Lite reading our own sample labels.
+On two PDFs with 6 planted mistakes, it named all 6 and raised no false alarms.
+On the corrected label it raised no mistakes, and asked the user to check one detail.
+On the first label turned into a picture, it named all 4 mistakes but raised 1 false alarm.
+The AI had left out the serving size line, so the app called that line missing.
+We fixed that afterwards.
 
 Run the tests yourself:
 
