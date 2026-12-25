@@ -5,14 +5,19 @@ import json
 import pathlib
 import sys
 import time
+import tracemalloc
 
+import cv2
+import numpy as np
+import onnxruntime
 import pytest
 from fastapi.testclient import TestClient
+from rapidocr.ch_ppocr_det.utils import DetPreProcess
 
 ROOT = pathlib.Path(__file__).parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "eval")]
 import make_labels as L  # noqa: E402
-from app import builder, main, read, rules as R  # noqa: E402
+from app import builder, main, measure, read, rules as R  # noqa: E402
 from run import truth  # noqa: E402
 
 FOOD = {"category": "food", "shape": "pouch", "height": 180, "width": 130}
@@ -361,3 +366,73 @@ def test_reading_stops_when_the_person_leaves(monkeypatch):
     headers = [(b"content-type", b"multipart/form-data; boundary=x"), (b"content-length", str(len(body)).encode())]
     asyncio.run(main.app({"type": "http", "method": "POST", "path": "/api/read", "query_string": b"", "headers": headers}, receive, send))
     assert got == []
+
+
+@pytest.mark.parametrize("high, wide", [(2000, 2000), (2000, 1500), (922, 2000), (1200, 677), (438, 354), (250, 2000), (2000, 20), (40, 40)])
+def test_the_text_finder_sees_the_whole_photo_but_never_more_than_it_has_memory_for(high, wide):
+    photo, most = np.zeros((high, wide, 3), "uint8"), read.OCR_SIDE ** 2
+    usual, ours = DetPreProcess().resize(photo).shape, read.for_finding(photo).shape
+    if usual[0] * usual[1] <= most:
+        assert ours == usual                     # the size the finder was tested with
+    else:
+        assert ours[0] % 32 == ours[1] % 32 == 0 and most * .9 < ours[0] * ours[1] < most * 1.05
+
+
+@pytest.mark.parametrize("high, wide", [(1120, 736), (544, 1120), (1056, 32), (32, 1056)])
+def test_the_text_finder_gives_the_same_in_parts_as_in_one_piece(high, wide):
+    """The parts only exist to save memory. A strip that sees too little around it would lose text at its edges."""
+    photo = np.full((high, wide, 3), 230, "uint8")
+    for y in range(25, high, 37):
+        cv2.putText(photo, "NET QUANTITY 100 g MRP Rs. 45.00 Best before 6 months", (3, y), cv2.FONT_HERSHEY_SIMPLEX, .8, (40, 20, 90), 2)
+    finder = read.ocr_engine().text_det.session
+    whole = onnxruntime.InferenceSession(str(finder.files[0]).replace("-part1", ""), providers=["CPUExecutionProvider"])
+    expected = whole.run(None, {"x": ((photo.astype("float32") / 255 - .5) / .5).transpose(2, 0, 1)[None]})[0]
+    assert expected.max() > .5 and abs(finder(photo) - expected).max() < 1e-4
+
+
+def test_a_long_pdf_keeps_its_full_detail_without_holding_every_page_in_memory():
+    doc = read.pymupdf.open()
+    for _ in range(read.MAX_SIDES):
+        doc.new_page(width=595, height=842).insert_text((50, 50), "NET QUANTITY: 100 g MRP Rs. 45.00 (incl. of all taxes)")
+    sides = read.load([("label.pdf", doc.tobytes())])
+    assert sum(v.nbytes for side in sides for v in vars(side).values() if isinstance(v, np.ndarray)) < 10_000_000
+    assert read.name_fields(sides, lambda sides, marks: None)["fields"]["net_quantity"]["height_mm"] > 1
+    assert sum("gray" in vars(side) for side in sides) == 1
+    assert all(side.gray.size > 15_000_000 for side in sides)            # 400 dpi on every page
+
+
+def test_a_page_drawn_in_bands_is_the_same_page(monkeypatch):
+    monkeypatch.setattr(read, "BAND_PIXELS", 300_000)
+    page = read.pymupdf.open(ROOT / "samples" / "snack-with-mistakes.pdf")[0]
+    whole = page.get_pixmap(dpi=200, alpha=False)
+    off = cv2.absdiff(read.draw(page, 200 / 72), np.frombuffer(whole.samples, "uint8").reshape(whole.height, whole.width, 3))
+    assert off.max() < 40 and (off > 0).mean() < .001
+
+
+def test_a_thin_strip_is_still_read_but_not_a_hairline(monkeypatch):
+    strip = np.full((12, 900, 3), 235, "uint8")
+    cv2.putText(strip, "NET QUANTITY 100 g", (4, 10), cv2.FONT_HERSHEY_SIMPLEX, .35, (30, 20, 40), 1, cv2.LINE_AA)
+    assert "100" in " ".join(w[0] for line in read.ocr(strip)[0] for w in line)
+    monkeypatch.setattr(read, "ocr_engine", lambda: pytest.fail("this can take 650 MB"))
+    assert read.ocr(np.zeros((3, 900, 3), "uint8")) == ([], 0)
+
+
+def test_a_word_as_large_as_the_page_does_not_use_up_the_memory():
+    """Proofs often have DRAFT printed across them."""
+    page = np.full((1500, 2000), 255, "uint8")
+    cv2.line(page, (100, 1400), (1900, 90), 90, 60)
+    tracemalloc.start()
+    box = measure.tight(page, [0, 0, 1999, 1499])
+    most = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert [round(v / 40) for v in box] == [2, 2, 48, 36] and most < 3 * page.size
+
+
+def test_grainy_paper_does_not_keep_the_server_busy_for_hours():
+    paper = np.clip(np.array([186, 146, 104]) + np.random.default_rng(0).normal(0, 14, (2600, 1900, 1)), 0, 255).astype("uint8")
+    cv2.rectangle(paper, (460, 460), (580, 580), (255, 255, 255), -1)        # row 500 is the edge of a strip
+    cv2.rectangle(paper, (470, 470), (570, 570), (20, 130, 50), 5)
+    cv2.circle(paper, (520, 520), 28, (20, 130, 50), -1)
+    start = time.process_time()
+    assert measure.find_veg_mark(paper) == ("green", [467, 467, 574, 574])
+    assert time.process_time() - start < 10

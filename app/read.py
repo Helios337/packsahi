@@ -5,12 +5,15 @@ import json
 import logging
 import math
 import os
+import pathlib
 import re
 import threading
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass
 from difflib import SequenceMatcher
-from functools import lru_cache
+from functools import cached_property, lru_cache
+
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"      # the engine under the text reader reports to its maker unless this is set before it loads
 
 import cv2
 import httpx
@@ -22,6 +25,7 @@ from . import measure
 from .rules import CLAIMS, FIELDS, MONEY, NUM, UNIT, Reading, nutrients, price, quantity
 
 MAX_SIDES, MAX_PIXELS = 8, 40_000_000
+BAND_PIXELS = 4_000_000
 OCR_SIDE = 2000                # the OCR engine shrinks anything longer than this, so bigger photos only use up memory
 log = logging.getLogger("packsahi")
 
@@ -32,15 +36,31 @@ class BadFile(ValueError):
 
 @dataclass
 class Side:
-    rgb: np.ndarray
+    rgb: InitVar[np.ndarray]
     lines: list            # each line is a list of words: (text, x0, y0, x1, y1) in pixels
     live: bool             # True for real PDF text, False for OCR
     mm: float | None       # mm per pixel, known only for PDFs
     score: float = 1.0     # OCR confidence
 
-    def __post_init__(self):
-        self.gray = cv2.cvtColor(self.rgb, cv2.COLOR_RGB2GRAY)
-        self.words = [w for line in self.lines for w in line]
+    def __post_init__(self, rgb):
+        """One A4 page is 62 MB of pixels and there can be eight, so keep only the pictures to send and a packed copy to measure on."""
+        self.high, self.wide = rgb.shape[:2]
+        self.mark = measure.find_veg_mark(rgb)
+        self.picture = data_url(rgb, 1500)
+        self.for_ai = None if self.live else data_url(rgb, 1800)
+        if self.live and self.mark:
+            x0, y0, x1, y1 = self.mark[1]
+            pad = (x1 - x0) // 4
+            self.for_ai = data_url(rgb[max(0, y0 - pad):y1 + pad, max(0, x0 - pad):x1 + pad], 300)
+        self.packed = cv2.imencode(".png", cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY))[1]
+
+    @cached_property
+    def words(self):
+        return [w for line in self.lines for w in line]
+
+    @cached_property
+    def gray(self):
+        return cv2.imdecode(self.packed, cv2.IMREAD_GRAYSCALE)
 
     @property
     def text(self):
@@ -49,21 +69,36 @@ class Side:
 
 # ---------- files to text with positions ----------
 
+def for_finding(photo):
+    """The copy of a photo that the text finder looks at. The letters are still read from the photo itself."""
+    high, wide = photo.shape[:2]
+    # small photos are enlarged so the finder can see the letters, but never past the size of the largest photo
+    scale = min(max(1, 736 / min(high, wide)), OCR_SIDE / math.sqrt(high * wide))
+    return cv2.resize(photo, [max(32, round(int(side * scale) / 32) * 32) for side in (wide, high)])      # the model needs multiples of 32
+
+
 @lru_cache(1)
 def ocr_engine():
-    from rapidocr import RapidOCR
-    # By default it starts a thread for every core of the host, which stalls a small rented server.
-    return RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": 2})
+    import rapidocr
+
+    from .finder import Finder
+    finder = Finder(pathlib.Path(rapidocr.__file__).parent / "models" / "PP-OCRv6_det_small.onnx")
+    # By default it starts a thread for every core of the host, which stalls a small server. Two threads waste 40% of a free plan's time waiting.
+    engine = rapidocr.RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": 1, "Rec.rec_batch_num": 1, "Det.model_path": str(finder.files[0])})
+    detector = engine._load_det_model()
+    detector.get_preprocess, detector.session = lambda: for_finding, finder
+    return engine
 
 
 reading_photo = threading.Lock()   # one photo needs several hundred MB for a moment, so photos take turns
 
 
-def ocr(rgb):
-    scale = min(1, OCR_SIDE / max(rgb.shape[:2]))
-    small = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)[:, :, ::-1]
+def ocr(small, scale=1):
+    """Lines of text and how sure the reader is. The positions are for the side itself, which was made smaller by scale."""
+    if max(small.shape[:2]) > 250 * min(small.shape[:2]):
+        return [], 0              # no label is this thin, and the engine enlarges a thin strip until the memory runs out
     with reading_photo:
-        out = ocr_engine()(small)
+        out = ocr_engine()(cv2.cvtColor(small, cv2.COLOR_RGB2BGR))
     if out.boxes is None:
         return [], 0
     lines = []
@@ -133,21 +168,38 @@ def photo(name, data):
                 ImageFile.LOAD_TRUNCATED_IMAGES = False
 
 
+def draw(page, k):
+    """The page as pixels. Drawn in bands, because see-through layers and large photos can take ten times the memory of the finished picture."""
+    sheet, grid = page.get_displaylist(), pymupdf.Matrix(k, k)
+    size = (page.rect * grid).irect
+    rgb = np.full((size.height, size.width, 3), 255, np.uint8)
+    rows = BAND_PIXELS // size.width + 1
+    for top in range(0, size.height, rows):
+        pix = sheet.get_pixmap(matrix=grid, alpha=False, clip=(0, top / k, page.rect.x1, (top + rows) / k))
+        # its size can be one pixel off from rounding, but it knows its own place
+        band = np.frombuffer(pix.samples_mv, np.uint8).reshape(pix.height, pix.width, 3)[:size.height - pix.y, :size.width]
+        rgb[pix.y:pix.y + len(band), :band.shape[1]] = band
+        pymupdf.TOOLS.store_shrink(100)       # it keeps up to 256 MB of decoded photos otherwise
+    return rgb
+
+
 def pdf_side(page):
     page.set_rotation(0)
     inches = page.rect.width * page.rect.height / 72 ** 2
     dpi = min(400, int(math.sqrt(MAX_PIXELS / max(inches, .01))))
-    pix = page.get_pixmap(dpi=dpi, alpha=False, colorspace=pymupdf.csRGB)
-    rgb = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.width, 3)
     k, lines = dpi / 72, {}
+    rgb = draw(page, k)
     for x0, y0, x1, y1, text, block, line, _ in page.get_text("words"):
         x0, x1, y0, y1 = x0 - page.rect.x0, x1 - page.rect.x0, y0 - page.rect.y0, y1 - page.rect.y0
         lines.setdefault((block, line), []).append((unicodedata.normalize("NFKC", text), x0 * k, y0 * k, x1 * k, y1 * k))   # splits joined letters
     live = sum(map(len, lines.values())) >= 8
-    if live:
-        return Side(rgb, list(lines.values()), True, 25.4 / dpi)
-    found, score = ocr(rgb)           # text was turned into outlines, but the page size is still exact
-    return Side(rgb, found, False, 25.4 / dpi, score)
+    side = Side(rgb, list(lines.values()), live, 25.4 / dpi)
+    if not live:                      # text was turned into outlines, but the page size is still exact
+        scale = min(1, OCR_SIDE / max(rgb.shape[:2]))
+        small = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        del rgb                       # up to 120 MB, which reading the letters needs
+        side.lines, side.score = ocr(small, scale)
+    return side
 
 
 # ---------- naming the fields ----------
@@ -268,14 +320,10 @@ def ai_read(sides, marks):
     if not key:
         return None
     content = []
-    for i, (side, mark) in enumerate(zip(sides, marks)):
+    for i, side in enumerate(sides):
         content.append({"type": "text", "text": f"--- SIDE {i + 1} TEXT ---\n{side.text}"})
-        if not side.live:
-            content.append({"type": "image_url", "image_url": {"url": data_url(side.rgb, 1800)}})
-        elif mark:
-            x0, y0, x1, y1 = mark[1]
-            pad = (x1 - x0) // 4
-            content.append({"type": "image_url", "image_url": {"url": data_url(side.rgb[max(0, y0 - pad):y1 + pad, max(0, x0 - pad):x1 + pad], 300)}})
+        if side.for_ai:
+            content.append({"type": "image_url", "image_url": {"url": side.for_ai}})
     try:
         reply = httpx.post(
             "https://openrouter.ai/api/v1/chat/completions", timeout=90, headers={"Authorization": f"Bearer {key}"},
@@ -329,8 +377,7 @@ def locate(quote, sides):
 
 def frame(side, words):
     """The box around some words, as fractions of the side."""
-    high, wide = side.gray.shape
-    return [round(v, 4) for v in np.array(measure.union([w[1:5] for w in words])) / [wide, high, wide, high]]
+    return [round(v, 4) for v in np.array(measure.union([w[1:5] for w in words])) / [side.wide, side.high, side.wide, side.high]]
 
 
 def reading(key, quote, status, spot, sides):
@@ -342,7 +389,10 @@ def reading(key, quote, status, spot, sides):
     x.side = n
     x.box = frame(side, words)
     x.estimated = side.mm is None
-    unit = side.mm or 1 / side.gray.shape[0]
+    unit = side.mm or 1 / side.high
+    for other in sides:
+        if other is not side:
+            vars(other).pop("gray", None)      # unpacked pages are large, so keep one at a time
     numbers = [w for w in words if re.search(r"\d", w[0])] if key == "net_quantity" else words
     if size := measure.letter_height(side.gray, numbers, side.live):
         x.height_mm = round(size * unit, 5)
@@ -362,7 +412,7 @@ def legible(side):
 
 
 def name_fields(sides, ask_ai):
-    marks = [measure.find_veg_mark(s.rgb) for s in sides]
+    marks = [s.mark for s in sides]
     ai, words = ask_ai(sides, marks), keyword_read(sides)
     enough = sum(len(squash(s.text)) for s in sides) >= 60
     clear = enough and all(legible(s) for s in sides if s.words or not s.live)
@@ -384,9 +434,9 @@ def name_fields(sides, ask_ai):
         fields[key] = reading(key, quote, status, spot, sides)
     fields["veg_mark"] = veg_reading(ai, marks, sides, clear)
     return {
-        "sides": [{"image": data_url(s.rgb, 1500), "live": s.live, "readable": legible(s),
+        "sides": [{"image": s.picture, "live": s.live, "readable": legible(s),
                    "lines": [{"text": text, "box": frame(s, line)} for line in s.lines if re.search(r"[^\W\d_]{2}", text := " ".join(w[0] for w in line))],
-                   "size_mm": [round(s.rgb.shape[1] * s.mm, 1), round(s.rgb.shape[0] * s.mm, 1)] if s.mm else None} for s in sides],
+                   "size_mm": [round(s.wide * s.mm, 1), round(s.high * s.mm, 1)] if s.mm else None} for s in sides],
         "fields": {k: v.model_dump() for k, v in fields.items()}, "ai": ai is not None, "readable": clear,
     }
 
@@ -402,6 +452,5 @@ def veg_reading(ai, marks, sides, clear):
         return Reading(status="missing" if said == "none" and clear and not any(s.live for s in sides) else "unsure")
     n, (colour, box) = seen
     side = sides[n]
-    high, wide = side.gray.shape
-    return Reading(value=colour, status="found" if said == colour else "unsure", side=n, box=[round(v / d, 4) for v, d in zip(box, [wide, high, wide, high])],
-                   height_mm=round((box[2] - box[0]) * (side.mm or 1 / high), 5), estimated=side.mm is None)
+    return Reading(value=colour, status="found" if said == colour else "unsure", side=n, box=[round(v / d, 4) for v, d in zip(box, [side.wide, side.high, side.wide, side.high])],
+                   height_mm=round((box[2] - box[0]) * (side.mm or 1 / side.high), 5), estimated=side.mm is None)

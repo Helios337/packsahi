@@ -170,14 +170,16 @@ async function send(files) {
   const { signal } = sending = new AbortController();
   const photos = files.filter((f) => !/pdf$/i.test(f.name)).length;
   const say = (text) => { if ($("#reading-note").textContent !== text) $("#reading-note").textContent = text; };
-  const promise = photos ? `${many(photos, "photo takes", "photos take")} about ${photos * 5} seconds. Keep this page open.` : "This takes a few seconds.";
+  // The free server has a tenth of a processor.
+  const promise = photos ? `${many(photos, "photo takes", "photos take")} about ${many(photos, "minute", "minutes")}. Keep this page open.` : "This usually takes less than half a minute. Keep this page open.";
   say(promise);
   show("reading"); scrollTo(0, 0);
   $("#reading-title").focus({ preventScroll: true });
   stage.sweep(true);
   // Photos of different people take turns on the server, so the wait can pass the time we promised.
   let late;
-  const wait = () => { late = setTimeout(() => say("This is taking longer than usual. The server may be busy with other labels. Keep this page open."), (photos * 5 + 10) * 1000); };
+  const shapes = photos < files.length ? " A PDF whose text is saved as shapes also takes about a minute a page." : "";
+  const wait = () => { late = setTimeout(() => say(`This is taking longer than usual. The server may be busy with other labels.${shapes} Keep this page open.`), (photos * 60 + 30) * 1000); };
   try {
     const body = new FormData();
     for (const f of files) {

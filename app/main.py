@@ -27,7 +27,7 @@ READS, WINDOW = 20, 600                  # uploads allowed per address in ten mi
 app = FastAPI(title="PackSahi", docs_url=None, redoc_url=None, openapi_url=None)
 recent: dict[str, deque] = defaultdict(deque)
 app.add_middleware(GZipMiddleware, compresslevel=5)
-busy = threading.Semaphore(2)            # large pages use a lot of memory, so read two uploads at a time
+busy = threading.Lock()                  # free hosting gives 512 MB and one upload can need most of it, so they take turns
 
 
 @app.middleware("http")
@@ -73,7 +73,7 @@ def while_wanted(request, files):
         if from_thread.run(left, request):
             raise read.BadFile("Cancelled.")
         if item:
-            yield item
+            yield item.filename or "The file", item.file.read()
 
 
 @app.post("/api/read")
@@ -81,15 +81,12 @@ def read_label(request: Request, files: list[UploadFile]):
     limit(request)
     if not files or len(files) > read.MAX_SIDES:
         raise HTTPException(400, f"Upload between 1 and {read.MAX_SIDES} files.")
-    data = []
     for f in files:
-        body = f.file.read(MAX_FILE + 1)
-        if len(body) > MAX_FILE:
+        if f.size > MAX_FILE:
             raise HTTPException(413, f"{f.filename} is over 15 MB.")
-        data.append((f.filename or "The file", body))
     with busy:
         try:
-            return read.read(while_wanted(request, data))
+            return read.read(while_wanted(request, files))
         except read.BadFile as error:
             raise HTTPException(400, str(error)) from error
 

@@ -8,12 +8,13 @@ import numpy as np
 def ink(gray, box):
     """Mask of printed ink in a box, whether the print is dark on light or light on dark."""
     x0, y0, x1, y1 = (int(round(v)) for v in box)
-    crop = gray[max(0, y0):y1 + 1, max(0, x0):x1 + 1].astype(int)
+    crop = gray[max(0, y0):y1 + 1, max(0, x0):x1 + 1]
     if crop.shape[0] < 3 or crop.shape[1] < 3:
         return None
     background = np.median(np.concatenate([crop[0], crop[-1], crop[:, 0], crop[:, -1]]))
-    diff = abs(crop - background)
-    return (diff > .4 * diff.max()).astype(np.uint8) if diff.max() > 40 else None
+    most = max(background - crop.min(), crop.max() - background)
+    # one answer for each of the 256 greys, because a DRAFT across the page makes the box as large as the page
+    return cv2.LUT(crop, (abs(np.arange(256) - background) > .4 * most).astype(np.uint8)) if most > 40 else None
 
 
 def letters(gray, box):
@@ -40,7 +41,7 @@ def tight(gray, box):
     mask = ink(gray, box)
     if mask is None:
         return box
-    ys, xs = np.where(mask)
+    ys, xs = np.flatnonzero(mask.any(1)), np.flatnonzero(mask.any(0))
     x0, y0 = max(0, int(round(box[0]))), max(0, int(round(box[1])))
     return [x0 + xs.min(), y0 + ys.min(), x0 + xs.max() + 1, y0 + ys.max() + 1]
 
@@ -68,12 +69,25 @@ def clear_space(gray, mine, others, reach):
     return gaps
 
 
+def drop_specks(mask):
+    """Paper grain leaves millions of specks and pinholes, and searching all those takes hours. A mark of 14 pixels or more has no part this small."""
+    for y in range(0, len(mask), 500):
+        strip = mask[y:y + 500]
+        for paint, reach in ((0, 8), (255, 4)):           # specks, then pinholes
+            _, spot, box, _ = cv2.connectedComponentsWithStats(strip ^ paint, connectivity=reach)
+            at, size = box[:, :2], box[:, 2:4]
+            small = ((size - 1).prod(1) < 16) & (at > 0).all(1) & (at + size < strip.shape[::-1]).all(1)      # one at the edge may go on in the next strip
+            strip[small[spot]] = paint
+
+
 def find_veg_mark(rgb):
     """Look for a square outline with a filled green circle or brown triangle inside: (colour, box in pixels) or None."""
-    hsv = cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)
     best = None
     for colour, low, high in (("green", (35, 70, 40), (90, 255, 220)), ("brown", (0, 70, 30), (22, 255, 190))):
-        mask = cv2.inRange(hsv, low, high)
+        # in strips, because a second copy of a whole page in other colours takes up to 120 MB
+        mask = np.concatenate([cv2.inRange(cv2.cvtColor(rgb[y:y + 500], cv2.COLOR_RGB2HSV), low, high) for y in range(0, len(rgb), 500)])
+        if np.count_nonzero(mask[:, 1:] > mask[:, :-1]) > 50_000:
+            drop_specks(mask)
         contours, tree = cv2.findContours(mask, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
         for i, outer in enumerate(contours):
             x, y, w, h = cv2.boundingRect(outer)

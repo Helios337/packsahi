@@ -46,7 +46,7 @@ python3.12 -m venv .venv
 Then open http://localhost:8765 and pick "Snack pouch with mistakes".
 
 You can also run it in a container.
-Give it at least 1 GB of memory.
+It needs 512 MB of memory.
 
 ```bash
 docker build -t packsahi .
@@ -57,7 +57,10 @@ docker run --rm -p 8080:8080 packsahi
 ```
 
 To put it online with [Render](https://render.com), choose New, then Blueprint, and connect this repository.
-`render.yaml` picks the 2 GB plan, which is a paid one, because reading photos crashes the 512 MB plans.
+`render.yaml` picks the free plan.
+Photos are slow there, about a minute each in our test, because that plan has a tenth of a processor.
+PDFs and the sample labels are quick.
+The free plan also sleeps after 15 minutes without visitors, and the next visit then waits about a minute.
 
 ### Reading with AI (optional)
 
@@ -80,6 +83,7 @@ To rule those out, choose "ZDR only" at https://openrouter.ai/settings/privacy.
 |---|---|
 | Rules | [app/rules.py](app/rules.py) |
 | Reading | [app/read.py](app/read.py) |
+| Finding text in photos | [app/finder.py](app/finder.py) |
 | Measuring | [app/measure.py](app/measure.py) |
 | Text builder | [app/builder.py](app/builder.py) |
 | Server | [app/main.py](app/main.py) |
@@ -104,7 +108,7 @@ What these numbers do not show:
 - AI reading has only been tested against a stand-in service. We have no accuracy figure for it with a real model.
 
 We also read photos of 7 real packs without AI.
-30 of 38 printed details came back right.
+31 of 38 printed details came back right.
 None of the wrong ones was shown as certain.
 We improved the reader on these same packs, so treat this as a best case.
 
