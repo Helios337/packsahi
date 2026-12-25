@@ -327,7 +327,7 @@ def ai_read(sides, marks):
     try:
         reply = httpx.post(
             "https://openrouter.ai/api/v1/chat/completions", timeout=90, headers={"Authorization": f"Bearer {key}"},
-            json={"model": os.environ.get("OPENROUTER_MODEL", "anthropic/claude-sonnet-5.6"), "max_tokens": 6000,
+            json={"model": os.environ.get("OPENROUTER_MODEL", "google/gemini-3.1-flash-lite"), "max_tokens": 6000,
                   "messages": [{"role": "system", "content": PROMPT}, {"role": "user", "content": content}],
                   "response_format": {"type": "json_schema", "json_schema": {"name": "label", "strict": True, "schema": SCHEMA}},
                   "provider": {"zdr": True, "data_collection": "deny", "require_parameters": True}})
