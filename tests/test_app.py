@@ -314,6 +314,16 @@ def test_ai_invention_is_not_trusted(monkeypatch):
     assert check({k: R.Reading(**v) for k, v in got["fields"].items()})["fs-dates"]["status"] == "check"
 
 
+@pytest.mark.parametrize("serving, status", [(L.SNACK["serving"], "ok"), ("", "fix")])
+def test_a_serving_line_the_ai_left_out_is_not_called_missing(monkeypatch, serving, status):
+    """Gemini stopped at the last row of the table. Only a line that is not on the label is a mistake."""
+    spec = {**L.SNACK, "serving": serving}
+    said = truth(spec)
+    said["nutrition"] = said["nutrition"].removesuffix(serving).strip()
+    got, _ = ai_says(monkeypatch, json.dumps(said), spec)
+    assert check({k: R.Reading(**v) for k, v in got["fields"].items()})["fs-nutrition"]["status"] == status
+
+
 @pytest.mark.parametrize("content", ["not json", "[]", "null", json.dumps({"mrp": 5, "name": None})])
 def test_ai_nonsense(monkeypatch, content):
     got, _ = ai_says(monkeypatch, content)

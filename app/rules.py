@@ -498,6 +498,9 @@ def ingredients(f, p):
     return OK, "Ingredient list found. Only you can confirm that it is complete and in the right order."
 
 
+SERVING = {"serving size": r"serv\w*\s*size|per serv\w*[^%]{0,12}\d", "servings per pack": r"serv\w*\s*per\s*(?:pack|container|bottle)|(?:no\.?|number) of serv|serves\s*:?\s*\d"}
+
+
 @rule("fs-nutrition", "Nutrition table", "FS", "Regulation 5(3)", 2, "पोषण तालिका में सभी ज़रूरी पोषक तत्व, सर्विंग और %RDA होने चाहिए।")
 def nutrition(f, p):
     if p.category != "food":
@@ -523,8 +526,7 @@ def nutrition(f, p):
     if lacking:
         return FIX, f"The table does not show: {', '.join(lacking)}.", "\n".join(f"{k}: [value]" for k in lacking)
     more = [label for label, pattern in (
-        ("values per 100 g or 100 ml", r"100\s*(?:g|ml)|per pack"), ("% RDA per serving", r"rda|recommended dietary"), ("serving size", r"serv\w*\s*size|per serv\w*[^%]{0,12}\d"),
-        ("servings per pack", r"serv\w*\s*per\s*(?:pack|container|bottle)|(?:no\.?|number) of serv|serves\s*:?\s*\d")) if not re.search(pattern, text, re.I)]
+        ("values per 100 g or 100 ml", r"100\s*(?:g|ml)|per pack"), ("% RDA per serving", r"rda|recommended dietary"), *SERVING.items()) if not re.search(pattern, text, re.I)]
     if more:
         return FIX, f"The table does not show: {', '.join(more)}.", "Serving size: [number] g | Servings per pack: [number] | % RDA per serving"
     stated, worked = n["Energy (kcal)"], energy(n)

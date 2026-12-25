@@ -22,7 +22,7 @@ import pymupdf
 from PIL import Image, ImageFile, ImageOps
 
 from . import measure
-from .rules import CLAIMS, FIELDS, MONEY, NUM, UNIT, Reading, nutrients, price, quantity
+from .rules import CLAIMS, FIELDS, MONEY, NUM, SERVING, UNIT, Reading, nutrients, price, quantity
 
 MAX_SIDES, MAX_PIXELS = 8, 40_000_000
 BAND_PIXELS = 4_000_000
@@ -431,6 +431,8 @@ def name_fields(sides, ask_ai):
                 quote = " ".join(w[0] for w in spot[1])      # judge what the PDF says, not a near copy of it
             # Exact PDF text can be trusted to the keyword reader. A photo needs the AI and the text to agree.
             status = "found" if side and side.score >= .8 and plausible(key, quote) and (mine or (ai is None and side.live)) else "unsure"
+        if key == "nutrition" and spot:      # the AI can stop at the last row, and a serving line it skipped is not a missing one
+            quote = "\n".join([quote, *(row for row in side.text.split("\n") if squash(row) not in squash(quote) and any(re.search(p, row, re.I) for p in SERVING.values()))])
         fields[key] = reading(key, quote, status, spot, sides)
     fields["veg_mark"] = veg_reading(ai, marks, sides, clear)
     return {
