@@ -146,7 +146,7 @@ With a key, the label text goes to the AI service, along with the photo or, for 
 ## Credits
 
 **Earlier work.** The idea comes from an earlier project by the same author, [artwork-auditor](https://github.com/Helios337/artwork-auditor).
-All the code in this repository was written for FRONTIER//26, and none was copied from that project.
+All the code in this repository was written in December 2026, and none was copied from that project.
 
 **AI tools.** Claude Code (Claude Opus 5.6) wrote most of the code, tests and documents under the author's direction.
 The app itself can use a model through OpenRouter to read labels.
